@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>معمل افتراضي</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        body {font-family: cairo; margin: 0; overflow: hidden; background: #010409; font-family: 'Segoe UI', sans-serif; color: white; }
+        .ui { position: absolute; background: rgba(13, 17, 23, 0.95); border: 1px solid #30363d; padding: 20px; border-radius: 15px; z-index: 100; }
+        #left { top: 20px; left: 20px; width: 280px; border-right: 5px solid #38bdf8; }
+        #right { top: 20px; right: 20px; width: 240px; border-left: 5px solid #e3b341; }
+                
+        /* التجربة النشطة */
+        .card.active { border-color: #238636; background: #1c2128; cursor: default; box-shadow: 0 0 15px rgba(35, 134, 54, 0.3); }
+        
+        #timer { position: absolute; top: 20%; left: 50%; transform: translate(-50%, -50%); font-size: 5em; font-weight: bold; color: #ff3e3e; display: none; text-shadow: 0 0 20px rgba(255,0,0,0.4); z-index: 50; }
+        .chem-btn { width: 100%; margin: 8px 0; padding: 12px; background: #21262d; border: 1px solid #30363d; color: #58a6ff; border-radius: 8px; cursor: pointer; text-align: right; }
+        #welcome {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(circle at top, #020617, #000);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    text-align: center;
+}
+
+/* الأيقونة */
+#welcome .icon {
+    font-size: 80px;
+    margin-bottom: 20px;
+}
+
+/* العنوان */
+#welcome h1 {
+    font-size: 36px;
+    background: linear-gradient(45deg, #a855f7, #38bdf8);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+/* الوصف */
+#welcome p {
+    font-size: 18px;
+    color: #cbd5e1;
+    margin-top: 10px;
+}
+
+/* الزر */
+#welcome button {
+    margin-top: 25px;
+    padding: 15px 50px;
+    font-size: 18px;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    color: white;
+    background: linear-gradient(45deg, #8b5cf6, #6366f1);
+    transition: 0.3s;
+}
+
+#welcome button:hover {
+    transform: scale(1.05);
+    box-shadow: 0 0 20px rgba(139,92,246,0.5);
+}
+    </style>
+</head>
+<body>
+
+<div id="welcome">
+    <div class="icon">🧪</div>
+    <h1>مرحباً بكم في معمل الذهب النانوي</h1>
+    <p>محاكاة تفاعل تكوين جسيمات الذهب النانوية</p>
+    <button onclick="startExp()">ابدأ التجربة</button>
+</div>
+
+<div id="timer">00:05</div>
+
+<div id="left" class="ui">
+    <h3 style="color:#38bdf8;">🧪 الذهب النانوي</h3>
+    <p id="task-step">1. اضغط على الكأس لوضعه فوق الموقد.</p>
+    <hr style="border:0; border-top:1px solid #333;">
+    <div style="font-size: 0.85em; color: #4ade80;">الحالة: <span id="status">جاهز للبدء</span></div>
+</div>
+
+<div id="right" class="ui">
+    <h3 style="color:#e3b341;">📦 مستودع المواد</h3>
+    <button class="chem-btn" onclick="triggerStep('s1')">● كلوريد الذهب</button>
+    <button class="chem-btn" onclick="triggerStep('s2')">● سيترات الصوديوم</button>
+</div>
+
+<script>
+let scene, camera, renderer, controls, beaker, liquid, heater, coil;
+let bottleGold, bottleCitrate;
+let state = { heating: false, hot: false, goldAdded: false, citrateAdded: false };
+
+init();
+
+function init() {
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 5, 8);
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    let p = new THREE.PointLight(0xffffff, 1); p.position.set(5, 5, 5); scene.add(p);
+
+    // الطاولة والموقد
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(14, 0.2, 8), new THREE.MeshStandardMaterial({color: 0x161b22})));
+    heater = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.4, 32), new THREE.MeshStandardMaterial({color: 0x0d1117}));
+    heater.position.y = 0.2; scene.add(heater);
+    coil = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.05, 16, 100), new THREE.MeshStandardMaterial({color: 0x333}));
+    coil.rotation.x = Math.PI/2; coil.position.y = 0.25; heater.add(coil);
+
+    // الكأس
+    beaker = new THREE.Group();
+    let glass = new THREE.Mesh(new THREE.CylinderGeometry(0.6,0.6,1.4,32,1,true), new THREE.MeshStandardMaterial({color:0xffffff, transparent:true, opacity:0.2, side:2}));
+    liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.8, 32), new THREE.MeshStandardMaterial({color:0xffffff, transparent:true, opacity:0.4}));
+    liquid.position.y = -0.2; beaker.add(glass, liquid);
+    beaker.position.set(2.5, 0.7, 0); scene.add(beaker);
+
+    bottleGold = createBot(-2.5, 1.5, 0xe3b341);
+    bottleCitrate = createBot(-4, 1.5, 0x38bdf8);
+
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    
+    window.addEventListener('click', (e) => {
+        let mouse = new THREE.Vector2((e.clientX/window.innerWidth)*2-1, -(e.clientY/window.innerHeight)*2+1);
+        let ray = new THREE.Raycaster(); ray.setFromCamera(mouse, camera);
+        let hits = ray.intersectObjects(scene.children, true);
+        for(let h of hits) {
+            let o = h.object;
+            while(o.parent && o !== beaker) o = o.parent;
+            if(o === beaker && !state.heating) startHeat();
+        }
+    });
+    animate();
+}
+
+function createBot(x, z, col) {
+    let g = new THREE.Group();
+    let b = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.8, 16), new THREE.MeshStandardMaterial({color: 0x222}));
+    let c = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.1, 16), new THREE.MeshStandardMaterial({color: col}));
+    c.position.y = 0.4; g.add(b, c); g.position.set(x, 0.4, z); scene.add(g);
+    return g;
+}
+
+function startHeat() {
+    beaker.position.set(0, 0.9, 0);
+    state.heating = true; coil.material.color.set(0xff4400);
+    let t = 5; let d = document.getElementById('timer'); d.style.display='block';
+    updateUI("جاري التسخين...", "غليان");
+    let inv = setInterval(() => {
+        t--; d.innerText = `00:0${t}`;
+        if(t<=0){ clearInterval(inv); d.style.display='none'; state.hot=true; updateUI("2. أضف كلوريد الذهب الآن.", "ساخن"); }
+    }, 1000);
+}
+
+function triggerStep(s) {
+    if(!state.hot) return alert("سخن الكأس أولاً!");
+    let bot = (s === 's1') ? bottleGold : bottleCitrate;
+    if(!bot || (s === 's2' && !state.goldAdded)) return;
+    bot.position.set(0, 2.2, 0); bot.rotation.z = 1.2;
+    setTimeout(() => {
+        if(s === 's1') { state.goldAdded = true; liquid.material.color.set(0xe3b341); updateUI("3. أضف السيترات.", "تفاعل جاري"); }
+        else { state.citrateAdded = true; updateUI("تم تحضير الذهب النانوي بنجاح!", "مكتمل"); }
+        scene.remove(bot);
+    }, 800);
+}
+
+function updateUI(t, s) { document.getElementById('task-step').innerText = t; document.getElementById('status').innerText = s; }
+
+function animate() {
+    requestAnimationFrame(animate);
+    if(state.citrateAdded) liquid.material.color.lerp(new THREE.Color(0x8b0000), 0.02);
+    renderer.render(scene, camera);
+}
+function startExp() {
+    document.getElementById("welcome").style.display = "none";
+}
+</script>
+</body>
+</html>
